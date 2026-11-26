@@ -1,7 +1,7 @@
 use super::{model::*, store, types::*, wire};
 use crate::api::{DeviceKey, GroupKey, Placement, ScreenKey};
-use oink_display::layout::LayoutSettings;
-use oink_foundation::{DeviceId, GroupId, Point, Size};
+use oink_display::layout::{LayoutSettings, ScreenOverride};
+use oink_foundation::{DeviceId, GroupId, Point, Rect, Size};
 use oink_protocol::v2::schema::WireDto;
 use std::collections::BTreeSet;
 fn device(n: u8) -> DeviceKey {
@@ -21,11 +21,13 @@ fn snapshot() -> ArrangementSnapshot {
                 device: device(1),
                 origin: Point::default(),
                 scale: 1.0,
+                screen_overrides: Vec::new(),
             },
             Placement {
                 device: device(2),
                 origin: Point::new(300.0, 0.0),
                 scale: 1.0,
+                screen_overrides: Vec::new(),
             },
         ],
         disabled: vec![
@@ -109,7 +111,11 @@ fn catalog(s: &ArrangementSnapshot) -> Catalog {
 }
 #[test]
 fn catalog_wire_and_atomic_store_roundtrip() {
-    let s = snapshot();
+    let mut s = snapshot();
+    s.placements[0].screen_overrides.push(ScreenOverride {
+        display: "b".into(),
+        rect: Rect::new(100., 10., 90., 90.),
+    });
     let mut c = catalog(&s);
     c = c.save(device(1), &s, state(&s), Some("Desk"), 20).unwrap();
     c = c.activate(device(2), &c.profiles[0].id, true, 21).unwrap();
@@ -313,6 +319,7 @@ fn merge_and_load_preserve_visibility_for_all_group_sizes_and_profile_selections
                 device: device(n),
                 origin: Point::new(f64::from(n) * 300.0, 0.0),
                 scale: 1.0,
+                screen_overrides: Vec::new(),
             });
             let screens = ["main", "second"].map(|name| screen(n, name));
             s.native.push(NativeState {

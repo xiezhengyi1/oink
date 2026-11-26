@@ -676,6 +676,18 @@ impl Owner {
         // register edit. Remote acceptance never changes the winning geometry.
         domain.repair_unhidden_screens(&previous);
         let after = layout_wire::to_wire(&domain, source).map_err(internal)?;
+        if v2::layout::has_screen_canvas(&after).map_err(internal)?
+            && !v2::layout::has_screen_canvas(&before).map_err(internal)?
+            && self.state.roster().members().any(|member| {
+                member.device != self.identity.id()
+                    && !self.links.links().by_peer(member.device).is_some_and(|link| {
+                        link.state == oink_network::link::LinkState::Ready
+                            && link.agreement.contains(v2::layout::SCREEN_CANVAS_CAPABILITY)
+                    })
+            })
+        {
+            return Err(invalid(super::super::SCREEN_CANVAS_COMPATIBILITY_ERROR));
+        }
         let mut stored = self.stored.clone();
         stored
             .edit_layout(&register.version().map_err(internal)?, |raw| {

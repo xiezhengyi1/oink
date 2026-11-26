@@ -27,6 +27,9 @@ use std::{
     sync::Arc,
     time::Duration,
 };
+
+pub(crate) const SCREEN_CANVAS_COMPATIBILITY_ERROR: &str =
+    "Update and connect every group member before editing individual screens";
 pub const MAX_MEMBERS: usize = oink_network::roster::MAX_MEMBERS;
 pub const REDIAL_INTERVAL: Duration = Duration::from_secs(1);
 /// The config owner alone schedules retries of an unreachable paired member.

@@ -72,7 +72,8 @@ impl Catalog {
             let x = old.origin.x != want.origin.x && model::close(want.origin.x, after.origin.x);
             let y = old.origin.y != want.origin.y && model::close(want.origin.y, after.origin.y);
             let scale = old.scale != want.scale && model::close(want.scale, after.scale);
-            if !x && !y && !scale {
+            let screens = !model::same_overrides(old, want) && model::same_overrides(want, after);
+            if !x && !y && !scale && !screens {
                 continue;
             }
             include_device(&mut content, actual, after.device);
@@ -91,6 +92,9 @@ impl Catalog {
             }
             if scale {
                 saved.scale = after.scale;
+            }
+            if screens {
+                saved.screen_overrides.clone_from(&after.screen_overrides);
             }
             changed = true;
         }

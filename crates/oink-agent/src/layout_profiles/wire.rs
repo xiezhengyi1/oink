@@ -1,8 +1,8 @@
 //! Typed companion DTO conversion; never extends the frozen layout register.
 use super::{model::*, types::*};
 use crate::api::{DeviceKey, GroupKey, Placement, ScreenKey};
-use oink_display::layout::LayoutSettings;
-use oink_foundation::{Point, Size};
+use oink_display::layout::{LayoutSettings, ScreenOverride};
+use oink_foundation::{Point, Rect, Size};
 use oink_protocol::v2::{
     self, RawValue as V, dto as d,
     schema::{WireDto, WireValue},
@@ -129,7 +129,24 @@ pub(crate) fn snapshot(v: &ArrangementSnapshot) -> v2::Result<V> {
         (
             1,
             list(&v.placements, |p| {
-                map([(1, dev(p.device)), (2, point(p.origin)), (3, p.scale.write())])
+                let mut raw =
+                    oink_protocol::v2::RawMap::from([(1, dev(p.device)), (2, point(p.origin)), (3, p.scale.write())]);
+                if !p.screen_overrides.is_empty() {
+                    raw.insert(
+                        4,
+                        list(&p.screen_overrides, |s| {
+                            let r = s.rect;
+                            map([
+                                (1, V::from(s.display.as_str())),
+                                (
+                                    2,
+                                    map([(1, r.x.write()), (2, r.y.write()), (3, r.w.write()), (4, r.h.write())]),
+                                ),
+                            ])
+                        }),
+                    );
+                }
+                V::Map(raw)
             }),
         ),
         (2, list(&v.disabled, disabled)),
@@ -176,6 +193,23 @@ pub(crate) fn read_snapshot(v: d::LayoutProfileSnapshot, active: &str) -> v2::Re
                     device: device(p.device()?)?,
                     origin: read_point(p.origin()?)?,
                     scale: p.scale()?,
+                    screen_overrides: p
+                        .screen_overrides()?
+                        .map(|screens| {
+                            screens
+                                .0
+                                .into_iter()
+                                .map(|s| {
+                                    let r = s.rect()?;
+                                    Ok(ScreenOverride {
+                                        display: s.display()?.0,
+                                        rect: Rect::new(r.x()?, r.y()?, r.w()?, r.h()?),
+                                    })
+                                })
+                                .collect::<v2::Result<Vec<_>>>()
+                        })
+                        .transpose()?
+                        .unwrap_or_default(),
                 })
             })
             .collect::<v2::Result<_>>()?,

@@ -345,6 +345,7 @@ mod tests {
                     screen_hidden: false,
                     device_visibility_known: false,
                     screen_visibility_known: false,
+                    mapped: false,
                 };
                 let rb = if vertical {
                     Rect::new(0., 268., 201., 134.)

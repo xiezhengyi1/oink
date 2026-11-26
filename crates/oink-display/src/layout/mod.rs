@@ -99,8 +99,14 @@ pub enum SizeSource {
     Manual = 3,
 }
 
-/// Expanded screen geometry. The shared register stores one native-origin
-/// transform per computer; `rect` is derived from native `local` bounds.
+/// A virtual screen rectangle in the units of its computer's placement.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ScreenOverride {
+    pub display: String,
+    pub rect: Rect,
+}
+
+/// Expanded geometry, with native desktop bounds and an independently editable canvas rectangle.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ScreenPlacement {
     pub id: ScreenId,
@@ -110,6 +116,9 @@ pub struct ScreenPlacement {
     pub local: Rect,
     /// 屏幕在视平面上的范围（plane）。
     pub rect: Rect,
+    /// Authored virtual placement. Its device navigates by canvas seams.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub mapped: bool,
     pub size_source: SizeSource,
     /// 是否是所属设备的主屏（`DisplayInfo::is_primary`，给界面标注）。
     #[serde(default)]
@@ -147,6 +156,7 @@ impl ScreenPlacement {
             screen_hidden: false,
             device_visibility_known: false,
             screen_visibility_known: false,
+            mapped: false,
         }
     }
 

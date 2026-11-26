@@ -12,7 +12,8 @@ export function sameArrangement(a: ArrangementSnapshot | null, b: ArrangementSna
   if (!a || !b) return a === b;
   const canonical = (s: ArrangementSnapshot) => JSON.stringify([
     s.active_profile_id,
-    [...s.placements].sort(byKey(p => p.device)).map(p => [p.device, p.origin.x, p.origin.y, p.scale]),
+    [...s.placements].sort(byKey(p => p.device)).map(p => [p.device, p.origin.x, p.origin.y, p.scale,
+      [...(p.screen_overrides ?? [])].sort(byKey(item => item.display)).map(({ display, rect }) => [display, rect.x, rect.y, rect.w, rect.h])]),
     [...s.disabled].sort(byKey(d => screenKey(d.screen))).map(d => [screenKey(d.screen), d.disabled]),
     [...s.native].sort(byKey(n => n.device)).map(n => [n.device, screenKey(n.primary),
       [...n.screens].sort(byKey(x => screenKey(x.screen))).map(x => [screenKey(x.screen), x.origin.x, x.origin.y, x.size.w, x.size.h])]),
@@ -64,6 +65,7 @@ export function profileErrorText(error: Pick<ProfileError, 'code'>): string {
     case 'no_valid_placement': return tr('找不到可以放下屏幕的位置');
     case 'size_limit': return tr('布局太大，无法保存');
     case 'facts_unavailable': return tr('还没读到设备的屏幕信息');
+    case 'screen_canvas_incompatible': return tr('请先更新并连接组内所有设备，再逐屏编辑');
     case 'owner_offline': return tr('设备离线');
     case 'unsupported': return tr('设备不支持调整系统屏幕排列');
     case 'setting_disabled': return tr('设备没有允许修改系统屏幕排列');

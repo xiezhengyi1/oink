@@ -18,6 +18,7 @@ fn placement(device: DeviceId, rect: Rect) -> ScreenPlacement {
         screen_hidden: false,
         device_visibility_known: false,
         screen_visibility_known: false,
+        mapped: false,
     }
 }
 fn owners(mode: SpeedMode) -> std::collections::BTreeMap<DeviceId, OwnerLayoutPreferences> {

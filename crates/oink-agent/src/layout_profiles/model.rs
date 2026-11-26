@@ -1,6 +1,6 @@
 //! Pure catalog, comparison and restoration decisions. No I/O or OS calls.
 use super::types::*;
-use crate::api::{DeviceKey, GroupKey, ScreenKey};
+use crate::api::{DeviceKey, GroupKey, Placement, ScreenKey};
 use oink_display::arrangement;
 use oink_foundation::{Point, Rect};
 use serde::{Deserialize, Serialize};
@@ -420,6 +420,9 @@ impl Catalog {
 pub fn canonicalize(snapshot: &mut ArrangementSnapshot) {
     snapshot.screen_shared.sort_by_key(|d| d.device);
     snapshot.placements.sort_by_key(|p| p.device);
+    for placement in &mut snapshot.placements {
+        placement.screen_overrides.sort_by(|a, b| a.display.cmp(&b.display));
+    }
     snapshot.disabled.sort_by(|a, b| a.screen.cmp(&b.screen));
     snapshot.native.sort_by_key(|n| n.device);
     for n in &mut snapshot.native {
@@ -442,6 +445,20 @@ pub fn validate_snapshot(snapshot: &ArrangementSnapshot) -> Result<()> {
             || p.scale > 1e9
             || p.origin.x.abs() > 1e12
             || p.origin.y.abs() > 1e12
+        {
+            return Err(invalid());
+        }
+        let mut overrides = BTreeSet::new();
+        if p.screen_overrides.len() > 256
+            || p.screen_overrides.iter().any(|s| {
+                let r = p.canvas_rect(&s.display, s.rect);
+                s.display.is_empty()
+                    || s.display.len() > 512
+                    || !overrides.insert(&s.display)
+                    || r.w <= 0.0
+                    || r.h <= 0.0
+                    || ![r.x, r.y, r.right(), r.bottom()].into_iter().all(f64::is_finite)
+            })
         {
             return Err(invalid());
         }
@@ -508,6 +525,18 @@ pub(super) fn close(a: f64, b: f64) -> bool {
 fn same_point(a: Point, b: Point) -> bool {
     close(a.x, b.x) && close(a.y, b.y)
 }
+pub(super) fn same_overrides(a: &Placement, b: &Placement) -> bool {
+    a.screen_overrides.len() == b.screen_overrides.len()
+        && a.screen_overrides.iter().all(|x| {
+            b.screen_overrides.iter().any(|y| {
+                x.display == y.display
+                    && close(x.rect.x, y.rect.x)
+                    && close(x.rect.y, y.rect.y)
+                    && close(x.rect.w, y.rect.w)
+                    && close(x.rect.h, y.rect.h)
+            })
+        })
+}
 pub fn same_native(a: &NativeState, b: &NativeState) -> bool {
     a.device == b.device
         && a.primary == b.primary
@@ -541,9 +570,12 @@ pub fn same_content(a: &ArrangementSnapshot, b: &ArrangementSnapshot) -> bool {
             .iter()
             .all(|p| screen_shared(a, p.device) == screen_shared(b, p.device))
         && a.placements.iter().all(|p| {
-            b.placements
-                .iter()
-                .any(|q| p.device == q.device && same_point(p.origin, q.origin) && close(p.scale, q.scale))
+            b.placements.iter().any(|q| {
+                p.device == q.device
+                    && same_point(p.origin, q.origin)
+                    && close(p.scale, q.scale)
+                    && same_overrides(p, q)
+            })
         })
         && a.native.iter().all(|n| b.native.iter().any(|m| same_native(n, m)))
         && a.disabled.iter().all(|d| b.disabled.contains(d))
@@ -659,7 +691,9 @@ pub fn restore(
             changed.insert(device.device);
             adjustments.push(adjustment(AdjustmentCode::NativeChanged, device.device, None));
         }
-        if let Some(main) = old.screens.iter().find(|s| s.screen == old.primary) {
+        if p.screen_overrides.is_empty()
+            && let Some(main) = old.screens.iter().find(|s| s.screen == old.primary)
+        {
             let saved_main = stored
                 .screens
                 .iter()
@@ -898,14 +932,7 @@ fn visible_rects(s: &ArrangementSnapshot, device: DeviceKey) -> Vec<Rect> {
         .filter(|n| n.device == device)
         .flat_map(|n| &n.screens)
         .filter(|n| !s.disabled.iter().any(|d| d.screen == n.screen && d.disabled))
-        .map(|n| {
-            Rect::new(
-                p.origin.x + n.origin.x * p.scale,
-                p.origin.y + n.origin.y * p.scale,
-                n.size.w * p.scale,
-                n.size.h * p.scale,
-            )
-        })
+        .map(|n| p.canvas_rect(&n.screen.display, Rect::new(n.origin.x, n.origin.y, n.size.w, n.size.h)))
         .collect()
 }
 fn overlap(a: Rect, b: Rect) -> bool {

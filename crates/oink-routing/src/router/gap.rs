@@ -622,6 +622,7 @@ mod tests {
             screen_hidden: false,
             device_visibility_known: false,
             screen_visibility_known: false,
+            mapped: false,
         }
     }
 

@@ -60,6 +60,11 @@ wire_map!(LayoutProfilePlacement, no_validation, {
     1 => device: DeviceId = required;
     2 => origin: Point = required;
     3 => scale: f64 = required;
+    4 => screen_overrides: Option<List<LayoutProfileScreenOverride,256>> = optional;
+});
+wire_map!(LayoutProfileScreenOverride, no_validation, {
+    1 => display: Text<512> = required;
+    2 => rect: Rect = required;
 });
 wire_map!(LayoutProfileDisabled, no_validation, {
     1 => screen: ScreenId = required;

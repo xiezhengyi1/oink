@@ -943,6 +943,7 @@ fn layout_cmd(cmd: LayoutCmd) -> anyhow::Result<()> {
                     screen.origin.y - screen.display.bounds.y * scale + dy,
                 ),
                 scale,
+                screen_overrides: Vec::new(),
             }];
             print(&c.call(Request::SaveLayout { placements })?)?;
         }

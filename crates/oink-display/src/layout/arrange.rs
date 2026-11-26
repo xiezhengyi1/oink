@@ -94,7 +94,30 @@ impl Layout {
     /// Refresh OS-owned geometry at the retained scale/origin, repairing actual
     /// collisions by translating only this computer. Never close a new gap.
     pub fn sync_device(&mut self, device: DeviceId, displays: &[DisplayInfo]) {
+        self.sync_device_in_frame(device, displays, None);
+    }
+
+    /// Refresh native display facts using a saved virtual frame. The supplied
+    /// rectangles also cover remembered displays that may be reconnecting.
+    pub fn sync_device_with_canvas(
+        &mut self,
+        device: DeviceId,
+        displays: &[DisplayInfo],
+        origin: Point,
+        scale: f64,
+        screens: &[super::ScreenOverride],
+    ) {
+        self.sync_device_in_frame(device, displays, Some((origin, scale, screens)));
+    }
+
+    fn sync_device_in_frame(
+        &mut self,
+        device: DeviceId,
+        displays: &[DisplayInfo],
+        canvas: Option<(Point, f64, &[super::ScreenOverride])>,
+    ) {
         let placement = self.device_transform(device);
+        let custom = self.screens.iter().any(|s| s.id.device == device && s.mapped);
         let mut fresh = arrange_device(device, displays);
         // Reconnects repeat the same native facts. A manual offline placement can
         // legitimately overlap a hidden sibling; only newly occupied geometry
@@ -113,29 +136,33 @@ impl Layout {
             .filter(|s| !old.iter().any(|o| o.id == s.id))
             .map(|s| s.id.clone())
             .collect::<Vec<_>>();
-        let (mut origin, scale) = placement.unwrap_or_else(|| {
-            let group = bbox(fresh.iter().map(|s| s.rect));
-            let existing = bbox(
-                self.screens
-                    .iter()
-                    .filter(|s| s.id.device != device && s.participates_in_geometry())
-                    .map(|s| s.rect),
-            );
-            let offset = match (existing, group) {
-                (Some(e), Some(g)) => Point::new(e.right() - g.x, e.center().y - g.center().y),
-                (_, Some(g)) => Point::new(-g.x, -g.y),
-                _ => Point::default(),
-            };
-            let scale = fresh.first().map(|s| s.rect.w / s.local.w).unwrap_or(1.0);
-            (offset, scale)
-        });
+        let (mut origin, scale) = canvas
+            .map(|(origin, scale, _)| (origin, scale))
+            .or(placement)
+            .unwrap_or_else(|| {
+                let group = bbox(fresh.iter().map(|s| s.rect));
+                let existing = bbox(
+                    self.screens
+                        .iter()
+                        .filter(|s| s.id.device != device && s.participates_in_geometry())
+                        .map(|s| s.rect),
+                );
+                let offset = match (existing, group) {
+                    (Some(e), Some(g)) => Point::new(e.right() - g.x, e.center().y - g.center().y),
+                    (_, Some(g)) => Point::new(-g.x, -g.y),
+                    _ => Point::default(),
+                };
+                let scale = fresh.first().map(|s| s.rect.w / s.local.w).unwrap_or(1.0);
+                (offset, scale)
+            });
         let mut frame_rebased = false;
         // Disabling the primary Windows desktop translates every remaining
         // source (and our retained hidden sources) into a new native frame.
         // A pure frame change must not move the monitors on the group canvas.
         // Require matching identities/sizes and the same translation for all
         // screens; an actual relative rearrangement still follows the OS.
-        if let Some(primary) = fresh.iter().find(|s| s.primary)
+        if canvas.is_none()
+            && let Some(primary) = fresh.iter().find(|s| s.primary)
             && let Some(previous) = old.iter().find(|s| s.id == primary.id && !s.primary)
             && old.len() == fresh.len()
         {
@@ -168,12 +195,24 @@ impl Layout {
                 screen.screen_hidden = previous.screen_hidden;
                 screen.screen_visibility_known = previous.screen_visibility_known;
             }
+            let rect = canvas
+                .and_then(|(_, _, entries)| entries.iter().find(|entry| entry.display == screen.id.display))
+                .map_or(screen.local, |entry| entry.rect);
             screen.rect = Rect::new(
-                origin.x + screen.local.x * scale,
-                origin.y + screen.local.y * scale,
-                screen.local.w * scale,
-                screen.local.h * scale,
+                origin.x + rect.x * scale,
+                origin.y + rect.y * scale,
+                rect.w * scale,
+                rect.h * scale,
             );
+            if canvas.is_none()
+                && custom
+                && let Some(previous) = old.iter().find(|old| old.id == screen.id)
+            {
+                screen.rect = previous.rect;
+                screen.mapped = previous.mapped;
+            } else {
+                screen.mapped = rect != screen.local;
+            }
             if manual {
                 screen.size_source = SizeSource::Manual;
             }
@@ -192,7 +231,7 @@ impl Layout {
         self.screens.extend(fresh);
         if !added.is_empty() {
             self.repair_new_screens(device, &added);
-        } else if geometry_changed && !frame_rebased {
+        } else if canvas.is_none() && geometry_changed && !frame_rebased {
             self.repair_native_change(device);
         }
     }

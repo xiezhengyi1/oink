@@ -997,6 +997,7 @@ fn measured_layout_restore_is_exact_and_interactive_resize_is_proportional_over_
         device: node.id().into(),
         origin: Point::new(0.0, 0.0),
         scale: 344.2 / 686.0 / 1600.0,
+        screen_overrides: Vec::new(),
     };
     let saved = remote.save_layout(vec![placement.clone()]).unwrap();
     assert_eq!(

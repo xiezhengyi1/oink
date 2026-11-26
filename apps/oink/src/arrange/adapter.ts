@@ -31,8 +31,8 @@ export function renderLayout(
   placements?: Placement[],
 ): Screen[] {
   return layout.geometry.screens.map((screen, index) => {
-    const native = screen.display.bounds;
     const saved = placements?.find(placement => placement.device === screen.key.device);
+    const native = saved?.screen_overrides?.find(item => item.display === screen.key.display)?.rect ?? screen.display.bounds;
     const origin = saved ? {
       x: saved.origin.x + native.x * saved.scale,
       y: saved.origin.y + native.y * saved.scale,
@@ -54,7 +54,7 @@ export function renderLayout(
       image: wallpapers[id],
       labelWidth: resolution.w,
       labelHeight: resolution.h,
-      minimumWidth: screen.size.w * RENDER_SCALE * Math.min(1, 640 / native.w),
+      minimumWidth: screen.size.w * RENDER_SCALE * Math.min(1, 640 / screen.display.bounds.w),
     };
   });
 }
@@ -79,7 +79,7 @@ export function layoutPlacements(layout: Layout, screens: Screen[]): Placement[]
     const next = screens.find(screen => screen.id === `${source.key.device}:${source.key.display}`);
     const scale = (next ? next.w / RENDER_SCALE : source.size.w) / source.display.bounds.w;
     const origin = next ? { x: next.x / RENDER_SCALE, y: next.y / RENDER_SCALE } : source.origin;
-    return {
+    const placement: Placement = {
       device,
       origin: {
         x: origin.x - source.display.bounds.x * scale,
@@ -87,6 +87,26 @@ export function layoutPlacements(layout: Layout, screens: Screen[]): Placement[]
       },
       scale,
     };
+    const native = source.display.bounds;
+    const originalScale = source.size.w / native.w;
+    const peers = layout.geometry.screens.filter(screen => screen.key.device === device && screen !== source);
+    const overrides = peers.flatMap(screen => {
+      const n = screen.display.bounds;
+      const modified = [
+        screen.origin.x - source.origin.x - (n.x - native.x) * originalScale,
+        screen.origin.y - source.origin.y - (n.y - native.y) * originalScale,
+        screen.size.w - n.w * originalScale, screen.size.h - n.h * originalScale,
+      ].some(delta => Math.abs(delta) > 1e-9);
+      if (!modified) return [];
+      const rect = {
+        x: native.x + (screen.origin.x - source.origin.x) / originalScale,
+        y: native.y + (screen.origin.y - source.origin.y) / originalScale,
+        w: screen.size.w / originalScale, h: screen.size.h / originalScale,
+      };
+      return [{ display: screen.key.display, rect }];
+    });
+    if (overrides.length) placement.screen_overrides = overrides;
+    return placement;
   });
 }
 

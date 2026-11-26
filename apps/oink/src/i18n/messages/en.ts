@@ -912,6 +912,8 @@ export const en = {
   "名称不能包含控制字符": "The name can’t contain control characters",
   "无法删除「{0}」": "Could not delete “{0}”",
   "无法应用排列": "Could not apply the arrangement",
+  "逐屏编辑": "Edit individual displays",
+  "请先更新并连接组内所有设备，再逐屏编辑": "Update and connect every device in the group before editing individual displays",
   "排列只应用到了部分设备": "The arrangement was applied to only some devices",
   "排列只恢复了部分设备": "Only some devices were restored",
   "无法撤销": "Could not undo",

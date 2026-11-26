@@ -21,6 +21,7 @@ fn s(device: DeviceId, name: &str, r: Rect) -> ScreenPlacement {
         screen_hidden: false,
         device_visibility_known: false,
         screen_visibility_known: false,
+        mapped: false,
     }
 }
 fn layout(screens: Vec<ScreenPlacement>) -> Layout {

@@ -32,6 +32,29 @@ it('returns exactly the same arrangement for unchanged geometry', () => {
     expect(snapshotFromScreens(before, screens, screens)).toEqual(before);
 });
 
+it('moves and resizes only the selected display when editing individual screens', () => {
+    const next = [screens[0], { ...screens[1], x: screens[0].x + screens[0].w,
+        y: screens[0].y, w: screens[1].w * .5, h: screens[1].h * .5 }];
+    const result = snapshotFromScreens(before, screens, next, true);
+    expect(result.native).toBe(before.native);
+    const placement = result.placements[0];
+    expect(placement.origin.x).toBeCloseTo(2, 12);
+    expect(placement.origin.y).toBeCloseTo(3, 12);
+    expect(placement.screen_overrides).toHaveLength(1);
+    const { display, rect } = placement.screen_overrides![0];
+    expect(display).toBe('right');
+    expect(rect.x).toBeCloseTo(0, 10);
+    expect(rect.y).toBeCloseTo(5, 10);
+    expect(rect.w).toBeCloseTo(5, 10);
+    expect(rect.h).toBeCloseTo(5, 10);
+
+    // Moving the screen used as the group's origin must still leave its sibling in place.
+    const moved = [{ ...screens[0], x: screens[0].x - .004 * RENDER_SCALE }, screens[1]];
+    const anchorMoved = snapshotFromScreens(before, screens, moved, true).placements[0];
+    expect(anchorMoved.origin.x).toBeCloseTo(1.996, 12);
+    expect(anchorMoved.screen_overrides?.[0].rect.x).toBeCloseTo(4, 10);
+});
+
 it('translates a desktop after a native screen edit without rewriting any native origins', () => {
     const next = screens.map(s => ({ ...s, x: s.x + 30, y: s.y - 20 }));
     const result = snapshotFromScreens(before, screens, next);

@@ -5,6 +5,12 @@
 use super::{ErrorCode, RawMap, Result, dto, schema::WireDto};
 use std::collections::BTreeSet;
 
+pub const SCREEN_CANVAS_CAPABILITY: &str = "oink.layout.screen-canvas/1";
+
+pub fn has_screen_canvas(layout: &dto::LayoutValue) -> Result<bool> {
+    Ok(layout.screens()?.0.iter().any(|screen| screen.raw().contains_key(&12)))
+}
+
 fn known_fields(raw: &RawMap, fields: &[u32]) -> Result<()> {
     if raw.keys().any(|key| !fields.contains(key)) {
         return Err(ErrorCode::UnsupportedValue.into());
@@ -34,7 +40,7 @@ pub fn require_supported_geometry(layout: &dto::LayoutValue) -> Result<()> {
         let mut screens = BTreeSet::new();
         for screen in group.screens()?.0 {
             total += 1;
-            known_fields(screen.raw(), &[1, 2, 3, 5, 9, 10, 11])?;
+            known_fields(screen.raw(), &[1, 2, 3, 5, 9, 10, 11, 12])?;
             let id = screen.id()?;
             id.device()?.require_supported()?;
             if id.device()?.ordering_key()? != device || !screens.insert(id.display()?.0) {
@@ -67,6 +73,25 @@ pub fn require_supported_geometry(layout: &dto::LayoutValue) -> Result<()> {
                 .all(f64::is_finite)
             {
                 return Err(ErrorCode::UnsupportedValue.into());
+            }
+            if let Some(canvas) = screen.canvas()? {
+                known_fields(canvas.raw(), &[1, 2, 3, 4])?;
+                let (cx, cy, cw, ch) = (canvas.x()?, canvas.y()?, canvas.w()?, canvas.h()?);
+                if cw * k <= 0.0
+                    || ch * k <= 0.0
+                    || ![
+                        x + cx * k,
+                        y + cy * k,
+                        x + (cx + cw) * k,
+                        y + (cy + ch) * k,
+                        cw * k,
+                        ch * k,
+                    ]
+                    .into_iter()
+                    .all(f64::is_finite)
+                {
+                    return Err(ErrorCode::UnsupportedValue.into());
+                }
             }
         }
     }

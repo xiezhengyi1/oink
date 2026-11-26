@@ -23,6 +23,7 @@ fn layout(first: u8, count: u8) -> ArrangementSnapshot {
                 device: device(n),
                 origin: Point::new(f64::from(n - first) * 300.0, 0.0),
                 scale: 1.0,
+                screen_overrides: Vec::new(),
             })
             .collect(),
         disabled: (first..first + count)

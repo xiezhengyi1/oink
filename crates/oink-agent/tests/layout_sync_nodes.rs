@@ -208,6 +208,7 @@ async fn three_nodes_manual_coordinates_offline_and_restart_scenario() {
         device: device.into(),
         origin,
         scale,
+        screen_overrides: Vec::new(),
     })
     .to_vec();
     api(&b, move |n| n.save_layout(gap_placements)).await.unwrap();
@@ -230,17 +231,20 @@ async fn three_nodes_manual_coordinates_offline_and_restart_scenario() {
             device: ida.into(),
             origin: Point::new(-399.99989766224076 / 686.0, -3.4340814103472894e-5 / 686.0),
             scale: 399.99989766224076 / 686.0 / 1600.0,
+            screen_overrides: Vec::new(),
         },
         Placement {
             device: idb.into(),
             origin: Point::new(0.0, (0.1 + 0.2) / 686.0),
             // One scale preserves the native aspect exactly.
             scale: 400.0 / 686.0 / 1600.0,
+            screen_overrides: Vec::new(),
         },
         Placement {
             device: idc.into(),
             origin: Point::new(400.0000000000001 / 686.0, 7.940933880509066e-21 / 686.0),
             scale: 400.0 / 686.0 / 1600.0,
+            screen_overrides: Vec::new(),
         },
     ];
     let saved = api(&a, move |n| n.save_layout(placements)).await.unwrap();
@@ -314,6 +318,7 @@ async fn three_nodes_manual_coordinates_offline_and_restart_scenario() {
             device: alpha_key.device,
             origin: Point::new(alpha.x - 0.125 / 686.0, alpha.y),
             scale: 400.0 / 686.0 / 1600.0,
+            screen_overrides: Vec::new(),
         }])
     })
     .await

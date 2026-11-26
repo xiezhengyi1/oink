@@ -155,6 +155,7 @@ export function App() {
     const [navSwitched,setNavSwitched] = useState(false);
     const [settingsMounted,setSettingsMounted] = useState(false);
     const [screenOnly,setScreenOnly] = useState(false);
+    const [independentLayout, setIndependentLayout] = useState(false);
     const [query, setQuery] = useState('');
     const [section, setSection] = useState<SectionId>('general');
     const [jump, setJump] = useState<SettingsJump | null>(null);
@@ -229,7 +230,7 @@ export function App() {
         // Only a multi-screen computer writing its system arrangement has single screens.
         const single = (screen: string) => {
             const member = visible.find(s => s.id === screen), device = member?.device;
-            return !!member && !!device && independent(member) && editable.has(device) && screens.filter(s => s.device === device).length > 1;
+            return !!member && (independentLayout || !!device && independent(member) && editable.has(device) && screens.filter(s => s.device === device).length > 1);
         };
         const next = id ? nextSelection(selection, visible, id, mode ?? 'plain', single) : [];
         const primary = id && next.includes(id) ? id : next[0] ?? null;
@@ -407,7 +408,15 @@ export function App() {
             projection.end();
             return;
         }
-        projection.update(layoutPlacements(state.layout, mergeVisibleGroups(screens, next)));
+        const draft = independentLayout
+            ? screens.map(s => next.find(n => n.id === s.id) ?? s)
+            : mergeVisibleGroups(screens, next);
+        if (history.value && (independentLayout || history.value.placements.some(p => p.screen_overrides?.length))) {
+            const snapshot = snapshotFromScreens(history.value, screens, draft, independentLayout);
+            projection.update(snapshot.placements, snapshot);
+        } else {
+            projection.update(layoutPlacements(state.layout, draft));
+        }
     };
     const independent = (s: Screen) => !!profiles?.devices.some(d => d.device === s.device && effectiveSystemSync(d.sync_system_arrangement, d.availability !== 'offline' && !s.offline));
     /** Compaction changes only placements. A native drag reuses its final normal
@@ -426,7 +435,7 @@ export function App() {
     const saveScreens = (next: Screen[], label: string, merge?: string) => {
         const present = history.value;
         if (!present || savingLayout) return;
-        return saveSnapshot(snapshotFromScreens(present, screens, next), label, merge);
+        return saveSnapshot(snapshotFromScreens(present, screens, next, independentLayout), label, merge);
     };
     const travel = async (direction: 'undo' | 'redo') => {
         if (savingLayout || !history.value) return;
@@ -752,10 +761,14 @@ export function App() {
               <Tooltip interactive={false} content={`${tr('撤销')}|${platform === 'mac' ? '⌘Z' : 'Ctrl+Z'}`} placement="bottom"><Button variant="ghost" size="sm" iconOnly aria-label={tr('撤销')} aria-keyshortcuts={platform === 'mac' ? 'Meta+Z' : 'Control+Z'} disabled={savingLayout || history.undoCount === 0} onClick={() => { void travel('undo'); }}><Icon><path d="M7.2 4.6 3.8 8l3.4 3.4M4.3 8h7.2a4.2 4.2 0 0 1 0 8.4H9.2"/></Icon></Button></Tooltip>
               <Tooltip interactive={false} content={`${tr('重做')}|${platform === 'mac' ? '⇧⌘Z' : 'Ctrl+Y'}`} placement="bottom"><Button variant="ghost" size="sm" iconOnly aria-label={tr('重做')} aria-keyshortcuts={platform === 'mac' ? 'Shift+Meta+Z' : 'Control+Y'} disabled={savingLayout || history.redoCount === 0} onClick={() => { void travel('redo'); }}><Icon><path d="M12.8 4.6 16.2 8l-3.4 3.4M15.7 8H8.5a4.2 4.2 0 0 0 0 8.4h2.3"/></Icon></Button></Tooltip>
               <span className="canvas-tools__sep"/>
+              <Tooltip interactive={false} placement="bottom" content={tr('逐屏编辑')}><Button variant="ghost" size="sm" iconOnly aria-label={tr('逐屏编辑')} aria-pressed={independentLayout} disabled={savingLayout} onClick={() => {
+                clearSelection();
+                setIndependentLayout(enabled => !enabled);
+              }}><Icon><rect x="2.5" y="5" width="9" height="10" rx="1.2"/><rect x="14" y="5" width="5.5" height="10" rx="1.2"/></Icon></Button></Tooltip>
               {/* Two screens with arrows closing their gap: compaction after a manual edit. */}
               <Tooltip interactive={false} placement="bottom" content={tr('自动靠拢')}><Button variant="ghost" size="sm" iconOnly aria-label={tr('自动靠拢')} aria-pressed={compactLayout} disabled={savingLayout} onClick={toggleCompact}><CompactIcon/></Button></Tooltip>
             </div>
-            <Arrangement platform={platform} screens={visible} geometryScreens={screens} onProjection={previewScreens} onScreensChange={(next, change) => { void saveScreens(next, change.label, change.merge); }} selectedId={selected} onSelect={selectScreen} settings={{ showHotZones: false, snapping: true, compact: compactLayout, padding: navOpen ? 24 : 48, step: 10 }} keyScope={canvas} hintId={hint} selectedGroup={!screenOnly && selectedDevice ? new Set(screens.filter(s => s.device === selectedDevice).map(s => s.id)) : selection.length > 1 ? new Set(selection) : undefined} contextFor={s => `screen:${s.id}`} screenEditable={s => !!s.device && editable.has(s.device) && independent(s)} screenPreview={screenPreview} onScreenMove={move => { void moveScreen(move); }}/>
+            <Arrangement platform={platform} screens={visible} geometryScreens={screens} onProjection={previewScreens} onScreensChange={(next, change) => { void saveScreens(next, change.label, change.merge); }} selectedId={selected} onSelect={selectScreen} settings={{ showHotZones: false, snapping: true, compact: compactLayout && !independentLayout, padding: navOpen ? 24 : 48, step: 10 }} keyScope={canvas} hintId={hint} selectedGroup={!screenOnly && selectedDevice ? new Set(screens.filter(s => s.device === selectedDevice).map(s => s.id)) : selection.length > 1 ? new Set(selection) : undefined} contextFor={s => `screen:${s.id}`} independentScreens={independentLayout} screenEditable={s => !independentLayout && !!s.device && editable.has(s.device) && independent(s)} screenPreview={screenPreview} onScreenMove={move => { void moveScreen(move); }}/>
           </div>
         </div>
         {settingsMounted && <SettingsPage open={navMode === 'settings'} platform={platform} api={prefs} capsIme={state.input?.mac_caps_switches_input_source ?? null} query={query} jump={jump} onActive={setSection} version={state.boot?.version ?? version} upgrade={{ available: false, next: '' }} perms={permissions} onGrant={grant} onOpenPermissionSettings={openPermissionSettings} onLog={() => { }} onAbout={menu.onAbout} onBlocklist={() => setBlockedOpen(true)} layoutProfiles={<ProfileList state={profiles} platform={platform} hotkeys={profileHotkeys} onHotkey={setProfileHotkey} onRename={renameProfile} onDelete={deleteProfile}/>} onOnboarding={replayOnboarding}/>}

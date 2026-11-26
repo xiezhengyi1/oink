@@ -170,10 +170,10 @@ impl Node {
                 can_edit_screens: effective_system_sync(enabled, availability != Availability::Offline)
                     && availability == Availability::Ready,
             });
-            let Some((origin, scale)) = layout.device_transform(member.device) else {
+            let Some(placement) = Placement::from_layout(layout, device) else {
                 continue;
             };
-            snapshot.placements.push(Placement { device, origin, scale });
+            snapshot.placements.push(placement);
             snapshot.screen_shared.push(DeviceSharing {
                 device,
                 shared: !layout

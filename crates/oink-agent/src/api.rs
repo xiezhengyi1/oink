@@ -713,13 +713,44 @@ impl std::fmt::Debug for ScreenWallpaper {
     }
 }
 
-/// One rigid computer's native-origin canvas placement. Scale is uniform
-/// canvas units per native OS point/pixel; screens never carry editable extents.
+/// A computer's canvas placement and optional virtual screen rectangles.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Placement {
     pub device: DeviceKey,
     pub origin: Point,
     pub scale: f64,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub screen_overrides: Vec<oink_display::layout::ScreenOverride>,
+}
+
+impl Placement {
+    pub fn from_layout(layout: &oink_display::layout::Layout, device: DeviceKey) -> Option<Self> {
+        let (origin, scale) = layout.device_transform(device.0)?;
+        Some(Self {
+            device,
+            origin,
+            scale,
+            screen_overrides: layout.screen_overrides(device.0, origin, scale),
+        })
+    }
+
+    pub fn canvas_rect(&self, display: &str, native: Rect) -> Rect {
+        let r = self
+            .screen_overrides
+            .iter()
+            .find(|s| s.display == display)
+            .map_or(native, |s| s.rect);
+        Rect::new(
+            self.origin.x + r.x * self.scale,
+            self.origin.y + r.y * self.scale,
+            r.w * self.scale,
+            r.h * self.scale,
+        )
+    }
+
+    pub fn apply(&self, layout: &mut oink_display::layout::Layout, manual: bool) -> bool {
+        layout.place_screens(self.device.0, self.origin, self.scale, &self.screen_overrides, manual)
+    }
 }
 
 /// 一组屏幕及其外接矩形（布局及预览共用）。

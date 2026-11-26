@@ -65,6 +65,7 @@ export interface ArrangementProps {
     /** Screens whose computer writes the system arrangement: one selected screen
      * moves on its own, with snapped previews from `screenPreview`. */
     screenEditable?: (s: Screen) => boolean;
+    independentScreens?: boolean;
     screenPreview?: Readonly<Record<string, Rect>> | null;
     onScreenMove?: (move: ScreenMove) => void;
 }
@@ -103,7 +104,7 @@ interface Interaction {
 const fmt = (n: number) => String(Math.round(n)).replace('-', '−');
 /** Parenthesised notes after a log sentence, e.g. "(snapped to edge)". */
 const noteSuffix = (notes: string[]) => notes.length ? tr('（{0}）', notes.join(tr('；'))) : '';
-export function Arrangement({ screens, platform = 'mac', geometryScreens = screens, onScreensChange, selectedId, selectedGroup, onSelect, settings, onLog, keyScope, hintId, notice, contextFor, onProjection, screenEditable, screenPreview, onScreenMove }: ArrangementProps) {
+export function Arrangement({ screens, platform = 'mac', geometryScreens = screens, onScreensChange, selectedId, selectedGroup, onSelect, settings, onLog, keyScope, hintId, notice, contextFor, onProjection, screenEditable, screenPreview, onScreenMove, independentScreens = false }: ArrangementProps) {
     const root = useRef<HTMLDivElement>(null);
     const visible = useVisible(root);
     const springs = useSpringRects(visible);
@@ -274,8 +275,9 @@ export function Arrangement({ screens, platform = 'mac', geometryScreens = scree
     };
     /** A selection spanning several computers edits as one rigid unit; anything else
      * edits its own computer. The owner keeps groups made of whole computers. */
-    const grouped = !!selectedGroup && new Set(screens.filter(s => selectedGroup.has(s.id)).map(s => s.device ?? s.id)).size > 1;
-    const members = (id: string) => grouped && selectedGroup!.has(id) ? screens.filter(s => selectedGroup!.has(s.id)) : membersOf(screens, id);
+    const grouped = !!selectedGroup && new Set(screens.filter(s => selectedGroup.has(s.id)).map(s => independentScreens ? s.id : s.device ?? s.id)).size > 1;
+    const members = (id: string) => grouped && selectedGroup!.has(id) ? screens.filter(s => selectedGroup!.has(s.id))
+        : independentScreens ? screens.filter(s => s.id === id) : membersOf(screens, id);
     const others = (id: string) => screens.filter(s => !members(id).some(m => m.id === s.id));
     /** The edited unit's bounding rectangle, carrying the pressed screen's identity. */
     const byId = (id: string): Screen | undefined => {
@@ -302,7 +304,9 @@ export function Arrangement({ screens, platform = 'mac', geometryScreens = scree
     const settle = (id: string, r: Rect) => {
         const group = members(id), from = bounds(group);
         const transformed = transformGroup(group, from, r);
-        const released = mergeVisibleGroups(geometryScreens, screens.map(s => transformed.find(n => n.id === s.id) ?? s));
+        const released = independentScreens
+            ? geometryScreens.map(s => transformed.find(n => n.id === s.id) ?? s)
+            : mergeVisibleGroups(geometryScreens, screens.map(s => transformed.find(n => n.id === s.id) ?? s));
         const shown = released.filter(s => screens.some(v => v.id === s.id));
         const next = settings.compact ? compactScreens(released, shown, new Set(group.map(s => s.id))) : released;
         const final = bounds(next.filter(s => group.some(m => m.id === s.id)));
@@ -784,7 +788,8 @@ export function Arrangement({ screens, platform = 'mac', geometryScreens = scree
           the computer's bounds, which edits as one big screen. */}
       {grouped && [...new Set(screens.filter(s => selectedGroup!.has(s.id)).map(s => s.device ?? s.id))].flatMap(device => {
             const own = screens.filter(s => (s.device ?? s.id) === device);
-            return screenEditable?.(own[0]) && own.length > 1 ? own.map(s => ({ key: s.id, rects: [s] })) : [{ key: device, rects: own }];
+            return independentScreens || (screenEditable?.(own[0]) && own.length > 1)
+                ? own.map(s => ({ key: s.id, rects: [s] })) : [{ key: device, rects: own }];
         }).map(({ key, rects }) => {
             const painted = projectScreenRect(bounds(rects.map(m => springs.get(m.id) ?? m)), { zoom, ox, oy }, pixelRatio, paintOrigin);
             return <div key={`outline:${key}`} className="scr-outline" data-outline={key} aria-hidden

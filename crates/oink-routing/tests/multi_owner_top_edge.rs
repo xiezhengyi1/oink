@@ -46,6 +46,7 @@ fn fixture() -> (Layout, BTreeMap<DeviceId, OwnerLayoutPreferences>) {
             screen_hidden: false,
             device_visibility_known: false,
             screen_visibility_known: false,
+            mapped: false,
         });
         let owner = owners.entry(device).or_default();
         owner.screen_shared = !s["disabled"].as_bool().unwrap();

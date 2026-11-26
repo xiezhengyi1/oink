@@ -986,6 +986,7 @@ async fn file_recross_with_boundary(target_input: bool, abandon_probe: bool, gat
             device: d.node.id().into(),
             origin: Point::new(0., if i == 0 { 250. / 686. } else { 0. }),
             scale: 400.0 / 686.0 / 1600.0,
+            screen_overrides: Vec::new(),
         })
         .collect();
     api(&c.node, move |n| n.save_layout(placements)).await.unwrap();

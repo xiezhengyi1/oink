@@ -432,6 +432,7 @@ fn application_profile() -> oink_network::negotiation::OfferProfile {
                 "oink.drag/1",
                 "oink.device/2",
                 "oink.layout/2",
+                oink_protocol::v2::layout::SCREEN_CANVAS_CAPABILITY,
                 "oink.diagnostics/2",
                 "oink.low/1",
                 "oink.relay/1",

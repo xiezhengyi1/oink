@@ -111,6 +111,7 @@ pub enum ErrorCode {
     NoValidPlacement,
     SizeLimit,
     FactsUnavailable,
+    ScreenCanvasIncompatible,
     OwnerOffline,
     Unsupported,
     SettingDisabled,

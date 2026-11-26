@@ -25,15 +25,21 @@ pub fn from_wire(value: &dto::LayoutValue) -> v2::Result<Layout> {
             let id = screen.id()?;
             let r = screen.local()?;
             let local = Rect::new(r.x()?, r.y()?, r.w()?, r.h()?);
+            let canvas = screen
+                .canvas()?
+                .map(|r| -> v2::Result<_> { Ok(Rect::new(r.x()?, r.y()?, r.w()?, r.h()?)) })
+                .transpose()?
+                .unwrap_or(local);
             screens.push(ScreenPlacement {
                 id: ScreenId::new(native_device(&id.device()?)?, id.display()?.0),
                 name: screen.name()?.0,
                 local,
+                mapped: screen.raw().contains_key(&12),
                 rect: Rect::new(
-                    origin.x()? + local.x * k,
-                    origin.y()? + local.y * k,
-                    local.w * k,
-                    local.h * k,
+                    origin.x()? + canvas.x * k,
+                    origin.y()? + canvas.y * k,
+                    canvas.w * k,
+                    canvas.h * k,
                 ),
                 size_source: match screen.size_source()? {
                     dto::SizeSource::Reported => SizeSource::Reported,

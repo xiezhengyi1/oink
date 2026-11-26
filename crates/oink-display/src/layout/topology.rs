@@ -13,7 +13,7 @@ use super::{
 };
 use oink_foundation::{DeviceId, Point, Rect};
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 /// 半开矩形右、下边界内缩的距离（plane）。
 const EPS: f64 = 1e-6 / 686.0;
@@ -75,6 +75,7 @@ pub struct Topology {
     settings: EffectiveSettings,
     source_origins: HashMap<DeviceId, Point>,
     source_scales: HashMap<ScreenId, f64>,
+    mapped_devices: HashSet<DeviceId>,
 }
 
 impl Topology {
@@ -96,6 +97,11 @@ impl Topology {
     pub fn from_effective(layout: &EffectiveLayout, online: impl Fn(&DeviceId) -> bool) -> Self {
         let screens: Vec<_> = layout.screens().iter().filter(|s| s.is_valid()).cloned().collect();
         let rects: Vec<Rect> = screens.iter().map(|s| s.rect).collect();
+        let mapped_devices = screens
+            .iter()
+            .filter(|s| s.mapped)
+            .map(|s| s.id.device)
+            .collect::<HashSet<_>>();
         // Hidden screens, like offline ones, are absent for every other screen:
         // they neither receive portals nor occlude or wall anything behind them.
         let active: Vec<bool> = screens.iter().map(|s| s.enabled && online(&s.id.device)).collect();
@@ -127,10 +133,13 @@ impl Topology {
                         if screens[i].id.device != screens[b].id.device {
                             return Some(st.minimum_portal);
                         }
-                        // Same-computer edges come only from native OS adjacency.
-                        // Cross-computer positive-gap portals remain layout policy.
-                        let a = screens[i].local;
-                        let b = screens[b].local;
+                        // Same-computer edges follow native adjacency by default and
+                        // virtual adjacency for devices with individually placed screens.
+                        let (a, b) = if mapped_devices.contains(&screens[i].id.device) {
+                            (rects[i], rects[b])
+                        } else {
+                            (screens[i].local, screens[b].local)
+                        };
                         let eps = super::facing::tolerance(&[a, b]);
                         super::facing::facing(a, b, side, eps)
                             .filter(|f| f.gap <= eps)
@@ -204,6 +213,7 @@ impl Topology {
             settings: st.clone(),
             source_origins: layout.source_origins.clone(),
             source_scales: layout.source_scales.clone(),
+            mapped_devices,
         }
     }
 
@@ -214,6 +224,10 @@ impl Topology {
 
     pub fn screens(&self) -> &[EffectiveScreen] {
         &self.screens
+    }
+
+    pub fn has_independent_screens(&self, device: DeviceId) -> bool {
+        self.mapped_devices.contains(&device)
     }
 
     pub fn screen(&self, id: &ScreenId) -> Option<&EffectiveScreen> {

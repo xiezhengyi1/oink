@@ -18,11 +18,11 @@ pub fn capture(layout: &Layout, owners: &Owners) -> ArrangementSnapshot {
         active_profile_id: String::new(),
     };
     for id in layout.screens.iter().map(|s| s.id.device).collect::<BTreeSet<_>>() {
-        let Some((origin, scale)) = layout.device_transform(id) else {
+        let device = DeviceKey(id);
+        let Some(placement) = Placement::from_layout(layout, device) else {
             continue;
         };
-        let device = DeviceKey(id);
-        snapshot.placements.push(Placement { device, origin, scale });
+        snapshot.placements.push(placement);
         let owner = owners.get(&id).cloned().unwrap_or_default();
         snapshot.screen_shared.push(DeviceSharing {
             device,
@@ -112,12 +112,8 @@ pub fn render(snapshot: &ArrangementSnapshot, base: &Layout, owners: &Owners) ->
                 .disabled;
             s.screen_visibility_known = true;
             s.local = Rect::new(native.origin.x, native.origin.y, native.size.w, native.size.h);
-            s.rect = Rect::new(
-                p.origin.x + native.origin.x * p.scale,
-                p.origin.y + native.origin.y * p.scale,
-                native.size.w * p.scale,
-                native.size.h * p.scale,
-            );
+            s.rect = p.canvas_rect(&s.id.display, s.local);
+            s.mapped = p.screen_overrides.iter().any(|entry| entry.display == s.id.display);
             // Visibility is global layout content. Leave owner preferences
             // unchanged; gains and other owner-only fields remain there.
         }
@@ -134,14 +130,11 @@ pub fn valid_preview(snapshot: &ArrangementSnapshot) -> bool {
                 .filter(|n| n.device == p.device)
                 .flat_map(|n| &n.screens)
                 .all(|s| {
-                    let x = p.origin.x + s.origin.x * p.scale;
-                    let y = p.origin.y + s.origin.y * p.scale;
-                    x.is_finite()
-                        && y.is_finite()
-                        && x.abs() <= 1_000_000.0 / 686.0
-                        && y.abs() <= 1_000_000.0 / 686.0
-                        && s.size.w * p.scale <= 4000.0 / 686.0
-                        && s.size.h * p.scale <= 4000.0 / 686.0
+                    let r = p.canvas_rect(&s.screen.display, Rect::new(s.origin.x, s.origin.y, s.size.w, s.size.h));
+                    r.x.abs() <= 1_000_000.0 / 686.0
+                        && r.y.abs() <= 1_000_000.0 / 686.0
+                        && r.w <= 4000.0 / 686.0
+                        && r.h <= 4000.0 / 686.0
                 })
         })
 }

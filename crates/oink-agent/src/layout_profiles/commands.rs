@@ -35,20 +35,9 @@ impl ManualLayoutDelta {
         let placements = devices
             .into_iter()
             .filter_map(|device| {
-                let (old, old_scale) = before.device_transform(device)?;
-                let (new, new_scale) = after.device_transform(device)?;
-                (old != new || old_scale != new_scale).then_some((
-                    crate::api::Placement {
-                        device: device.into(),
-                        origin: old,
-                        scale: old_scale,
-                    },
-                    crate::api::Placement {
-                        device: device.into(),
-                        origin: new,
-                        scale: new_scale,
-                    },
-                ))
+                let old = crate::api::Placement::from_layout(before, device.into())?;
+                let new = crate::api::Placement::from_layout(after, device.into())?;
+                (old != new).then_some((old, new))
             })
             .collect();
         Self {
@@ -72,11 +61,13 @@ impl ManualLayoutDelta {
             return false;
         }
         for (old, new) in &self.placements {
-            let (mut origin, mut scale) = layout.device_transform(old.device.0).expect("checked device");
-            patch_transform(&mut origin, &mut scale, old, new);
+            let mut placement = crate::api::Placement::from_layout(layout, old.device).expect("checked device");
+            patch_transform(&mut placement, old, new);
             // A manual transaction can be only a translation. Carry size-source
             // metadata separately, exactly when the original edit changed it.
-            layout.place_device(old.device.0, origin, scale, false);
+            if !placement.apply(layout, false) {
+                return false;
+            }
         }
         for (id, source) in &self.size_sources {
             layout
@@ -92,15 +83,34 @@ impl ManualLayoutDelta {
         true
     }
 }
-fn patch_transform(origin: &mut Point, scale: &mut f64, old: &crate::api::Placement, new: &crate::api::Placement) {
+fn patch_transform(placement: &mut crate::api::Placement, old: &crate::api::Placement, new: &crate::api::Placement) {
     if old.origin.x != new.origin.x {
-        origin.x = new.origin.x;
+        placement.origin.x = new.origin.x;
     }
     if old.origin.y != new.origin.y {
-        origin.y = new.origin.y;
+        placement.origin.y = new.origin.y;
     }
     if old.scale != new.scale {
-        *scale = new.scale;
+        placement.scale = new.scale;
+    }
+    for screen in old
+        .screen_overrides
+        .iter()
+        .filter(|screen| !new.screen_overrides.contains(screen))
+    {
+        placement
+            .screen_overrides
+            .retain(|current| current.display != screen.display);
+    }
+    for screen in new
+        .screen_overrides
+        .iter()
+        .filter(|screen| !old.screen_overrides.contains(screen))
+    {
+        placement
+            .screen_overrides
+            .retain(|current| current.display != screen.display);
+        placement.screen_overrides.push(screen.clone());
     }
 }
 impl Node {
@@ -134,7 +144,7 @@ impl Node {
                         .iter_mut()
                         .find(|p| p.device == old.device)
                         .ok_or_else(|| profile_api_error(stale()))?;
-                    patch_transform(&mut p.origin, &mut p.scale, old, new);
+                    patch_transform(p, old, new);
                 }
                 if let Some(topology) = intended_delta.topology {
                     intended.topology = topology;
@@ -500,6 +510,7 @@ impl Node {
                         .ok_or_else(|| unavailable("Initial placement unavailable"))?;
                     p.origin = origin;
                     p.scale = scale;
+                    p.screen_overrides.clear();
                 }
                 model::validate_snapshot(&target)?;
                 json(self.apply_profile_plan(
@@ -1018,7 +1029,7 @@ impl Node {
                         }
                     }
                     for p in target.placements {
-                        layout.place_device(p.device.0, p.origin, p.scale, true);
+                        p.apply(layout, true);
                     }
                 }),
                 if kind == OperationKind::Reset {
@@ -1027,7 +1038,14 @@ impl Node {
                     dto::LayoutSource::Manual
                 },
             )
-            .map_err(unavailable);
+            .map_err(|e| match &e {
+                crate::api::ApiError::InvalidArgument { message }
+                    if message == crate::config_module::SCREEN_CANVAS_COMPATIBILITY_ERROR =>
+                {
+                    ProfileError::new(ErrorCode::ScreenCanvasIncompatible, message)
+                }
+                _ => unavailable(e),
+            });
         if let Err(e) = result {
             operation.error = Some(e);
         }
@@ -1185,6 +1203,7 @@ mod manual_layout_delta_tests {
                 screen_hidden: false,
                 device_visibility_known: false,
                 screen_visibility_known: false,
+                mapped: false,
             }],
             ..Layout::default()
         }

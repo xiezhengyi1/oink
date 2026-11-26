@@ -401,6 +401,7 @@ async fn local_recording_three_member_save_offline_pause_emergency_and_privacy_s
             device: n.id().into(),
             origin: Point::new(i as f64 * 300.0 / 686., 0.0),
             scale: 300.0 / 686.0 / 800.0,
+            screen_overrides: Vec::new(),
         })
         .collect();
     call(&a, move |n| n.save_layout(placements)).await.unwrap();

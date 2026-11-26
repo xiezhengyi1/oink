@@ -1,10 +1,11 @@
 //! Rigid computer editing and overlap repair.
 
 use super::{
-    Layout, ScreenId, SizeSource,
+    Layout, ScreenId, ScreenOverride, SizeSource,
     facing::{overlaps, tolerance},
 };
 use oink_foundation::{DeviceId, Point, Rect, Size};
+use std::collections::HashSet;
 
 impl Layout {
     /// Unhide moves only the restored owner, and only when a newly visible
@@ -218,6 +219,67 @@ impl Layout {
         Some((Point::new(s.rect.x - s.local.x * k, s.rect.y - s.local.y * k), k))
     }
 
+    pub fn screen_overrides(&self, device: DeviceId, origin: Point, scale: f64) -> Vec<ScreenOverride> {
+        self.screens
+            .iter()
+            .filter(|s| s.id.device == device)
+            .filter_map(|s| {
+                let expected = project(s.local, origin, scale);
+                let rect = s.rect;
+                [
+                    rect.x - expected.x,
+                    rect.y - expected.y,
+                    rect.w - expected.w,
+                    rect.h - expected.h,
+                ]
+                .into_iter()
+                .any(|delta| delta.abs() > 1e-9)
+                .then(|| ScreenOverride {
+                    display: s.id.display.clone(),
+                    rect: Rect::new(
+                        (rect.x - origin.x) / scale,
+                        (rect.y - origin.y) / scale,
+                        rect.w / scale,
+                        rect.h / scale,
+                    ),
+                })
+            })
+            .collect()
+    }
+
+    /// Apply the group transform and the supplied canvas overrides together.
+    pub fn place_screens(
+        &mut self,
+        device: DeviceId,
+        origin: Point,
+        scale: f64,
+        screens: &[ScreenOverride],
+        manual: bool,
+    ) -> bool {
+        let mut seen = HashSet::new();
+        if screens
+            .iter()
+            .any(|value| !seen.insert(&value.display) || !valid_rect(project(value.rect, origin, scale)))
+        {
+            return false;
+        }
+        if !self.place_device(device, origin, scale, manual) {
+            return false;
+        }
+        for entry in screens {
+            if let Some(screen) = self
+                .screens
+                .iter_mut()
+                .find(|s| s.id.device == device && s.id.display == entry.display)
+            {
+                screen.rect = project(entry.rect, origin, scale);
+                screen.mapped = true;
+                screen.size_source = SizeSource::Manual;
+            }
+        }
+        true
+    }
+
     pub fn device_bounds(&self, device: DeviceId) -> Option<Rect> {
         super::bbox(
             self.screens
@@ -234,12 +296,8 @@ impl Layout {
         }
         let mut found = false;
         for s in self.screens.iter_mut().filter(|s| s.id.device == device) {
-            s.rect = Rect::new(
-                origin.x + s.local.x * scale,
-                origin.y + s.local.y * scale,
-                s.local.w * scale,
-                s.local.h * scale,
-            );
+            s.rect = project(s.local, origin, scale);
+            s.mapped = false;
             if manual {
                 s.size_source = SizeSource::Manual;
             }
@@ -369,15 +427,19 @@ impl Layout {
         let Some((origin, scale)) = self.device_transform(id.device) else {
             return false;
         };
-        self.place_device(
+        let overrides = self.screen_overrides(id.device, origin, scale);
+        if !self.place_screens(
             id.device,
             Point::new(
                 anchor.x + (origin.x - anchor.x) * k,
                 anchor.y + (origin.y - anchor.y) * k,
             ),
             scale * k,
+            &overrides,
             true,
-        );
+        ) {
+            return false;
+        }
         self.repair_overlaps_around(id);
         true
     }
@@ -435,4 +497,17 @@ impl Layout {
         }
         out
     }
+}
+
+fn project(rect: Rect, origin: Point, scale: f64) -> Rect {
+    Rect::new(
+        origin.x + rect.x * scale,
+        origin.y + rect.y * scale,
+        rect.w * scale,
+        rect.h * scale,
+    )
+}
+
+fn valid_rect(r: Rect) -> bool {
+    [r.x, r.y, r.right(), r.bottom()].into_iter().all(f64::is_finite) && r.w > 0.0 && r.h > 0.0
 }

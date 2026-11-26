@@ -52,7 +52,7 @@ export type AdjustmentCode = 'device_added' | 'device_removed' | 'screen_added' 
 export interface Adjustment { code: AdjustmentCode; device: DeviceKey; screen?: ScreenKey }
 export type ProfileErrorCode = 'stale_state' | 'profile_not_found' | 'profile_limit' | 'invalid_name'
   | 'invalid_geometry' | 'disconnected' | 'no_valid_placement' | 'size_limit'
-  | 'facts_unavailable' | 'owner_offline' | 'unsupported' | 'setting_disabled'
+  | 'facts_unavailable' | 'screen_canvas_incompatible' | 'owner_offline' | 'unsupported' | 'setting_disabled'
   | 'busy' | 'not_member' | 'persistence_failed' | 'os_apply_failed'
   | 'native_changed' | 'outcome_unknown' | 'duplicate_name' | 'last_profile';
 export interface ProfileError {

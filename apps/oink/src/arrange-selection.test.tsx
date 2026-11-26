@@ -73,6 +73,21 @@ const commits = () => backend.harness!.of('commit_arrangement').map(r => r.param
 const before = (device: string) => placement(layoutProfilesFixtureSnapshot().placements, device);
 
 describe('selecting screens', () => {
+  it('moves only the selected screen in individual display mode without requesting a system move', async () => {
+    setup(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Edit individual displays' }));
+    const [, side] = of('Alpha');
+    click(side);
+    expect(pressed()).toEqual(['Alpha:side']);
+    await drag(side, 0, -0.6);
+    expect(commits()).toHaveLength(1);
+    expect(commits()[0].native_plan_tokens).toEqual([]);
+    const alpha = placement(commits()[0].placements as Placement[], A);
+    expect(alpha.origin).toEqual(before(A).origin);
+    expect(alpha.scale).toBe(before(A).scale);
+    expect(alpha.screen_overrides?.map(o => o.display)).toEqual(['side']);
+  });
+
   it('widens a system-arranged screen to its computer on Cmd+click', () => {
     setup(true);
     const [main, side] = of('Alpha');

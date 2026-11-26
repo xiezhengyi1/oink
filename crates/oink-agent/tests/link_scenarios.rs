@@ -208,6 +208,7 @@ async fn row(devs: &[&Dev]) {
             device: d.node.id().into(),
             origin: Point::new(400.0 / 686.0 * i as f64, 0.0),
             scale: 400.0 / 686.0 / 1600.0,
+            screen_overrides: Vec::new(),
         })
         .collect::<Vec<_>>();
     let end = Instant::now() + Duration::from_secs(15);
@@ -2542,11 +2543,13 @@ async fn display_notifications_refresh_layout_topology_api_and_restore_detached_
             device: a.node.id().into(),
             origin: Point::new(-526.2891611498471 / 686., 222.16467832122427 / 686.),
             scale: 337.83240576203025 / 686. / primary.bounds.w,
+            screen_overrides: Vec::new(),
         },
         Placement {
             device: b.node.id().into(),
             origin: Point::new(-123.71222202910451 / 686., 235.48722050101873 / 686.),
             scale: 447.39681080170357 / 686. / display(&b.name).bounds.w,
+            screen_overrides: Vec::new(),
         },
     ];
     api(&a.node, move |node| node.save_layout(placements)).await.unwrap();
@@ -2693,6 +2696,7 @@ async fn display_notifications_refresh_layout_topology_api_and_restore_detached_
             device: device.into(),
             origin: Point::new(transform.0.x, transform.0.y - 1.0),
             scale: transform.1 * 1.1,
+            screen_overrides: Vec::new(),
         }])
     })
     .await

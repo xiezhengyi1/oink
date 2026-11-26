@@ -16,6 +16,7 @@ fn screen(device: DeviceId, key: &str, rect: Rect, upm: f64) -> ScreenPlacement 
         screen_hidden: false,
         device_visibility_known: false,
         screen_visibility_known: false,
+        mapped: false,
     }
 }
 /// Trigger zones are off by default; these tests exercise them at the former 8/686 reference units reach.

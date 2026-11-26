@@ -1361,9 +1361,13 @@ impl AgentApi for Node {
                 return Err(not_found("Computer has no screens"));
             }
         }
+        let mut next = current.clone();
+        if placements.iter().any(|p| !p.apply(&mut next, true)) {
+            return Err(invalid("Invalid screen placement"));
+        }
         apply_layout(self, Source::Manual, move |layout| {
             for p in placements {
-                layout.place_device(p.device.0, p.origin, p.scale, true);
+                p.apply(layout, true);
             }
             // Adopt the submitted placements exactly. The canvas editor owns
             // collision checks and auto-compaction for its manual edits, and it

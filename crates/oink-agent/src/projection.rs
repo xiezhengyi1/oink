@@ -187,7 +187,7 @@ pub(crate) fn preview_ui_arrangement(
         let mut layout = node.layout().0;
         let mut seen = std::collections::BTreeSet::new();
         for p in placements {
-            if !seen.insert(p.device.0) || !layout.place_device(p.device.0, p.origin, p.scale, false) {
+            if !seen.insert(p.device.0) || !p.apply(&mut layout, false) {
                 return Err(api::ApiError::InvalidArgument {
                     message: "Invalid computer placement".into(),
                 });
@@ -811,6 +811,7 @@ mod label_tests {
                     screen_hidden: false,
                     device_visibility_known: false,
                     screen_visibility_known: false,
+                    mapped: false,
                     size_source: SizeSource::Reported,
                 })
                 .collect(),
@@ -1340,6 +1341,7 @@ mod integration_tests {
                     device: node.id().into(),
                     origin: Point::new(x / 4096., y / 4096.),
                     scale: width / native_width / 4096.,
+                    screen_overrides: Vec::new(),
                 })
                 .collect::<Vec<_>>();
             // Exercise the real UI preview API and P0 receiver without native windows.

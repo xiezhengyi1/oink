@@ -437,6 +437,7 @@ async fn pair_route_clipboard_layout_disconnect_scenario() {
             device: screen.id.device.into(),
             origin: Point::new(if screen.id.device == an.id() { 0. } else { 400. / 686.0 }, 0.),
             scale: 400.0 / 686.0 / 1600.0,
+            screen_overrides: Vec::new(),
         })
         .collect();
     api(&an, move |node| node.save_layout(placements)).await.unwrap();

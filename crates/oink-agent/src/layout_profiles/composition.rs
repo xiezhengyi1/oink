@@ -94,12 +94,7 @@ fn bounds(s: &ArrangementSnapshot) -> Option<(f64, f64, f64)> {
     for p in &s.placements {
         if let Some(n) = s.native.iter().find(|n| n.device == p.device) {
             for s in &n.screens {
-                let r = Rect::new(
-                    p.origin.x + s.origin.x * p.scale,
-                    p.origin.y + s.origin.y * p.scale,
-                    s.size.w * p.scale,
-                    s.size.h * p.scale,
-                );
+                let r = p.canvas_rect(&s.screen.display, Rect::new(s.origin.x, s.origin.y, s.size.w, s.size.h));
                 b = Some(b.map_or((r.x, r.y, r.right()), |(x, y, right)| {
                     (x.min(r.x), y.min(r.y), right.max(r.right()))
                 }));

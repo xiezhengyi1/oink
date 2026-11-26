@@ -31,7 +31,7 @@ dto_schemas! {
     LocalOutputVolume,
     LayoutProfilesState,LayoutProfileCatalog,LayoutProfileJoinCompletion,LayoutProfileJoinAppends,LayoutProfilesJoin,
     LayoutProfile,LayoutProfileRecency,LayoutProfileDeviceState,LayoutPhysicalDevice,LayoutPhysicalScreen,
-    ArrangementPreview,LayoutProfileScreens,LayoutProfileSnapshot,LayoutProfileSharing,LayoutProfilePlacement,LayoutProfileDisabled,
+    ArrangementPreview,LayoutProfileScreens,LayoutProfileSnapshot,LayoutProfileSharing,LayoutProfilePlacement,LayoutProfileScreenOverride,LayoutProfileDisabled,
     LayoutProfileNative,LayoutProfileScreen,LayoutNativeOrigin,
     NotifyShow,NotifyAction,NotifyDismiss,
     OtherMouseButton,DockSwipe,Magnify,Rotate,ContactSurface,ContactPoint,ContactChange,RecentAudioNotifications,VolumeKeyOrigin,TrailPoint,TrailContinuation,

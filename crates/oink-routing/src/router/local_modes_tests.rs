@@ -4,6 +4,82 @@ use oink_foundation::input::InputMode;
 const ME: DeviceId = DeviceId([1; 32]);
 const PEER: DeviceId = DeviceId([2; 32]);
 const A: KeyCode = KeyCode::keyboard(4);
+
+#[test]
+fn equal_height_virtual_siblings_cross_at_matching_native_percentages() {
+    use oink_display::layout::{Layout, ScreenId as DisplayScreenId};
+    let mut left = DisplayInfo {
+        key: "landscape".into(),
+        name: "Landscape".into(),
+        bounds: Rect::new(0., 0., 1920., 1080.),
+        pixel_width: 1920,
+        pixel_height: 1080,
+        reference_extent: None,
+        rotation_deg: 0,
+        is_primary: true,
+        is_builtin: false,
+        is_virtual: false,
+    };
+    let right = DisplayInfo {
+        key: "portrait".into(),
+        name: "Portrait".into(),
+        bounds: Rect::new(1920., 100., 2000., 3200.),
+        pixel_width: 2000,
+        pixel_height: 3200,
+        is_primary: false,
+        ..left.clone()
+    };
+    left.reference_extent = Some(oink_foundation::Size::new(480., 270.));
+    let displays = vec![left, right];
+    let mut layout = Layout::auto(&[(ME, displays.clone())]);
+    let right_id = DisplayScreenId::new(ME, "portrait".to_owned());
+    let first = layout.screens[0].rect;
+    let portrait = layout.screens.iter_mut().find(|s| s.id == right_id).unwrap();
+    portrait.rect = Rect::new(first.right(), first.y, first.h * 2000. / 3200., first.h);
+    portrait.mapped = true;
+    let mut r = router(false);
+    r.set_layout(Arc::new(crate::TopologyLayout::from_layout(
+        &layout,
+        &Default::default(),
+    )));
+    r.set_local_displays(displays);
+
+    let send = |r: &mut Router, time_us, event, cursor| {
+        r.out.clear();
+        r.on_local_event(
+            &CapturedEvent {
+                time_us,
+                physical: true,
+                source: SourceKind::Mouse,
+                cursor,
+                event,
+            },
+            time_us,
+        );
+        assert!(
+            r.out
+                .iter()
+                .any(|output| matches!(output, Output::Inject(InjectEvent::MoveTo { .. })))
+        );
+        r.local_cursor.clone().unwrap()
+    };
+    r.set_cursor(Point::new(1919., 540.));
+    let crossed = send(
+        &mut r,
+        100,
+        InputEvent::PointerDelta { dx: 2., dy: 0. },
+        Some(Point::new(1921., 540.)),
+    );
+    assert_eq!(crossed.screen.display, "portrait");
+    assert!((crossed.local.y - 1700.).abs() < 1e-6);
+
+    // There is no native left-hand neighbor at this height on the portrait display.
+    r.set_cursor(Point::new(1920., 1700.));
+    let crossed = send(&mut r, 200, InputEvent::RawPointerDelta { dx: -2., dy: 0. }, None);
+    assert_eq!(crossed.screen.display, "landscape");
+    assert!((crossed.local.y - 540.).abs() < 1e-6);
+}
+
 fn router(remote: bool) -> Router {
     let mut r = Router::new(
         RouterConfig::new(

@@ -161,7 +161,7 @@ export interface Screen {
   online: boolean;
 }
 
-export interface Placement { device: DeviceKey; origin: Point; scale: number }
+export interface Placement { device: DeviceKey; origin: Point; scale: number; screen_overrides?: { display: string; rect: Rect }[] }
 
 export interface LayoutGeometry { screens: Screen[]; bounds: Rect }
 export type LayoutSource = "default" | "manual";

@@ -1,6 +1,5 @@
-//! Shared rigid computer placements. Native screen geometry is owned by its OS;
-//! canvas rectangles are expanded views and are never independently persisted.
-use oink_display::layout::{Layout, ScreenPlacement, SizeSource};
+//! Shared canvas placements and OS-owned screen geometry.
+use oink_display::layout::{Layout, ScreenOverride, ScreenPlacement, SizeSource};
 use oink_foundation::{DeviceId, Point, Rect};
 use oink_protocol::v2::{
     self, ErrorCode, RawMap, RawValue, dto,
@@ -86,25 +85,13 @@ pub fn to_wire(layout: &Layout, source: dto::LayoutSource) -> v2::Result<dto::La
     {
         let (origin, k) = layout.device_transform(device).ok_or(ErrorCode::StateConflict)?;
         let mut screens = Vec::new();
+        let overrides = layout.screen_overrides(device, origin, k);
         for s in layout.screens.iter().filter(|s| s.id.device == device) {
-            let expected = Rect::new(
-                origin.x + s.local.x * k,
-                origin.y + s.local.y * k,
-                s.local.w * k,
-                s.local.h * k,
-            );
-            if [
-                s.rect.x - expected.x,
-                s.rect.y - expected.y,
-                s.rect.w - expected.w,
-                s.rect.h - expected.h,
-            ]
-            .into_iter()
-            .any(|d| d.abs() > 1e-9)
-            {
-                return Err(ErrorCode::StateConflict.into());
+            let mut screen = to_screen(s)?.into_raw();
+            if let Some(value) = overrides.iter().find(|value| value.display == s.id.display) {
+                screen.insert(12, rect(value.rect));
             }
-            screens.push(to_screen(s)?.write());
+            screens.push(RawValue::Map(screen));
         }
         let mut fields: RawMap = [
             (1, crate::config::store::wire_device(device).write()),
@@ -224,6 +211,16 @@ pub fn sync_local_displays(
         .transpose()?
         .map(|s| s.0)
         .unwrap_or_default();
+    let custom = old_screens.iter().any(|s| s.raw().contains_key(&12))
+        || detached.screens.iter().any(|saved| {
+            saved.placement.raw().contains_key(&12)
+                && saved
+                    .placement
+                    .id()
+                    .and_then(|id| id.device())
+                    .and_then(|id| native_device(&id))
+                    == Ok(device)
+        });
     for screen in &old_screens {
         if !displays
             .iter()
@@ -240,8 +237,42 @@ pub fn sync_local_displays(
     expanded.screens.retain(|s| members.contains(&s.id.device));
     let before = expanded.clone();
     let mut imported_transform = expanded.device_transform(device);
-    expanded.sync_device(device, displays);
-    if let Some(i) = index
+    let canvas_transform = if custom && let Some(i) = index {
+        let group = &groups[i];
+        let anchor = group.origin()?;
+        let origin = Point::new(anchor.x()?, anchor.y()?);
+        let scale = group.scale()?;
+        let entries = old_screens
+            .iter()
+            .cloned()
+            .chain(memory.screens.iter().map(|saved| saved.placement.clone()));
+        let mut remembered = Vec::new();
+        for entry in entries {
+            let id = entry.id()?;
+            if native_device(&id.device()?)? != device {
+                continue;
+            }
+            let display = id.display()?.0;
+            if remembered
+                .iter()
+                .any(|screen: &ScreenOverride| screen.display == display)
+            {
+                continue;
+            }
+            let r = entry.canvas()?.unwrap_or(entry.local()?);
+            remembered.push(ScreenOverride {
+                display,
+                rect: Rect::new(r.x()?, r.y()?, r.w()?, r.h()?),
+            });
+        }
+        expanded.sync_device_with_canvas(device, displays, origin, scale, &remembered);
+        Some((origin, scale))
+    } else {
+        expanded.sync_device(device, displays);
+        None
+    };
+    if canvas_transform.is_none()
+        && let Some(i) = index
         && old_screens.is_empty()
         && !displays.is_empty()
     {
@@ -313,18 +344,22 @@ pub fn sync_local_displays(
         // formula as sync_device. Re-inferring a stored origin from rectangles
         // with negative native offsets can otherwise drift by an ulp on every
         // observation. An unchanged import must retain the exact stored anchor.
-        let stored = groups[i].origin()?;
-        let mut origin = stored.write();
-        if let Some((baseline, scale)) = imported_transform
-            && let Some(screen) = expanded.screens.iter().find(|s| s.id.device == device)
-        {
-            let dx = screen.rect.x - (baseline.x + screen.local.x * scale);
-            let dy = screen.rect.y - (baseline.y + screen.local.y * scale);
-            if dx != 0.0 || dy != 0.0 {
-                origin = point(Point::new(stored.x()? + dx, stored.y()? + dy));
+        if canvas_transform.is_none() {
+            let stored = groups[i].origin()?;
+            let mut origin = stored.write();
+            if let Some((baseline, scale)) = imported_transform
+                && let Some(screen) = expanded.screens.iter().find(|s| s.id.device == device)
+            {
+                let dx = screen.rect.x - (baseline.x + screen.local.x * scale);
+                let dy = screen.rect.y - (baseline.y + screen.local.y * scale);
+                if dx != 0.0 || dy != 0.0 {
+                    origin = point(Point::new(stored.x()? + dx, stored.y()? + dy));
+                }
             }
+            raw.insert(2, origin);
+        } else {
+            raw.insert(2, groups[i].origin()?.write());
         }
-        raw.insert(2, origin);
         raw.insert(3, groups[i].scale()?.write());
         if groups[i].raw().contains_key(&5) {
             raw.insert(5, groups[i].hidden()?.write());
@@ -332,6 +367,9 @@ pub fn sync_local_displays(
             raw.remove(&5);
         }
     }
+    let overrides = canvas_transform.map_or_else(Vec::new, |(origin, scale)| {
+        expanded.screen_overrides(device, origin, scale)
+    });
     let mut records = Vec::new();
     for screen in group.screens()?.0.into_iter().filter(|_| !displays.is_empty()) {
         let id = screen.id()?;
@@ -341,8 +379,30 @@ pub fn sync_local_displays(
             .or_else(|| memory.find(&id));
         let mut retained = saved.map(|s| s.raw().clone()).unwrap_or_default();
         for (key, value) in screen.raw() {
-            if *key != 1 || !retained.contains_key(key) {
+            if *key != 12 && (*key != 1 || !retained.contains_key(key)) {
                 retained.insert(*key, value.clone());
+            }
+        }
+        if let Some((_, scale)) = canvas_transform {
+            let display = id.display()?.0;
+            if let Some(placement) = overrides.iter().find(|s| s.display == display) {
+                // Retain the exact serialized local-frame rectangle on refresh.
+                let unchanged = match saved.map(|s| s.canvas()).transpose()?.flatten() {
+                    Some(prior) => [
+                        prior.x()? - placement.rect.x,
+                        prior.y()? - placement.rect.y,
+                        prior.w()? - placement.rect.w,
+                        prior.h()? - placement.rect.h,
+                    ]
+                    .into_iter()
+                    .all(|delta| (delta * scale).abs() <= 1e-9),
+                    None => false,
+                };
+                if !unchanged {
+                    retained.insert(12, rect(placement.rect));
+                }
+            } else {
+                retained.remove(&12);
             }
         }
         records.push(RawValue::Map(retained));
@@ -418,6 +478,7 @@ pub fn patch(current: &mut RawMap, before: &dto::LayoutValue, after: &dto::Layou
                         .find(|s| s.id().is_ok_and(|other| same_screen(&id, &other) == Ok(true)))
                         .map(|s| s.raw().clone())
                         .unwrap_or_default();
+                    raw.remove(&12);
                     for (key, value) in screen.raw() {
                         if *key != 1 || !raw.contains_key(key) {
                             raw.insert(*key, value.clone());
@@ -763,19 +824,51 @@ mod tests {
     }
 
     #[test]
-    fn register_contains_one_transform_and_no_per_screen_canvas_rectangles() {
+    fn register_round_trips_virtual_canvas_rectangles_without_changing_native_bounds() {
         let (_, value) = fixture();
         let group = &value.devices().unwrap().0[0];
         assert_eq!(group.screens().unwrap().0.len(), 2);
         assert!(group.screens().unwrap().0.iter().all(|s| !s.raw().contains_key(&4)));
         let expanded = from_wire(&value).unwrap();
         assert_eq!(to_wire(&expanded, dto::LayoutSource::Manual).unwrap(), value);
-        let mut invalid = expanded;
-        invalid.screens[1].rect.x += 1.0;
-        assert_eq!(
-            to_wire(&invalid, dto::LayoutSource::Manual).unwrap_err().code,
-            ErrorCode::StateConflict
+        let mut adjusted = expanded;
+        adjusted.screens[1].rect.x += 1.0;
+        let updated = to_wire(&adjusted, dto::LayoutSource::Manual).unwrap();
+        assert!(
+            updated.devices().unwrap().0[0].screens().unwrap().0[1]
+                .canvas()
+                .unwrap()
+                .is_some()
         );
+        let decoded = from_wire(&updated).unwrap();
+        assert_eq!(decoded.screens[1].local, adjusted.screens[1].local);
+        assert!((decoded.screens[1].rect.x - adjusted.screens[1].rect.x).abs() < 1e-9);
+        let mut saved = updated.raw().clone();
+        patch(&mut saved, &updated, &value).unwrap();
+        assert!(!v2::layout::has_screen_canvas(&dto::LayoutValue::from_raw(saved).unwrap()).unwrap());
+    }
+    #[test]
+    fn virtual_canvas_survives_refresh_and_reconnecting_a_display() {
+        let (device, original) = fixture();
+        let mut layout = from_wire(&original).unwrap();
+        layout.screens[1].rect = Rect::new(-0.5, 0.0, 0.5, 0.6);
+        let value = to_wire(&layout, dto::LayoutSource::Manual).unwrap();
+        let displays = [display("a", 0., 0.), display("b", -1000., 100.)];
+        let unchanged = sync_local_displays(&value, device, &[device], &displays, &Default::default(), 1).unwrap();
+        assert!(!unchanged.changed);
+
+        let unplugged = sync_local_displays(&value, device, &[device], &displays[1..], &Default::default(), 2).unwrap();
+        let remaining = from_wire(&unplugged.layout).unwrap();
+        assert_eq!(remaining.screens[0].rect, layout.screens[1].rect);
+
+        let reattached =
+            sync_local_displays(&unplugged.layout, device, &[device], &displays, &unplugged.detached, 3).unwrap();
+        let restored = from_wire(&reattached.layout).unwrap();
+        for old in layout.screens {
+            let screen = restored.screen(&old.id).unwrap();
+            assert_eq!(screen.local, old.local);
+            assert_eq!(screen.rect, old.rect);
+        }
     }
     #[test]
     fn unplug_all_and_reattach_preserves_group_origin_scale_and_identity_extensions() {

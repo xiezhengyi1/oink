@@ -25,6 +25,7 @@ fn screen(dev: DeviceId, key: &str, rect: Rect, upm: f64) -> ScreenPlacement {
         screen_hidden: false,
         device_visibility_known: false,
         screen_visibility_known: false,
+        mapped: false,
     }
 }
 
@@ -2060,6 +2061,7 @@ fn moving_and_resizing_a_screen_transform_only_its_own_computer() {
             screen_hidden: false,
             device_visibility_known: false,
             screen_visibility_known: false,
+            mapped: false,
         });
     }
     // Other computers remain fixed targets; the backend must not add a global

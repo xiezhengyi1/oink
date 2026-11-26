@@ -16,6 +16,7 @@ wire_map!(ScreenPlacement,no_validation,{
     1=>id:ScreenId=required;2=>name:Text<256>=required;3=>local:Rect=required;
     5=>size_source:SizeSource=required;
     9=>primary:bool=required;10=>builtin:bool=required;11=>hidden:bool=false;
+    12=>canvas:Option<Rect>=optional;
 });
 open_enum!(SizeSource {Reported=0,Estimated=1,Manual=3});
 open_enum!(KeyPreset {WinFeel=0,MacFeel=1,Custom=2,None=3});

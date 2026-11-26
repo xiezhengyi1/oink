@@ -1857,7 +1857,12 @@ impl Router {
         }
         let disposition = match ev.event {
             InputEvent::TouchpadSample(_) | InputEvent::TouchpadBoundary => Disposition::Pass,
-            InputEvent::RawPointerDelta { dx, dy } => self.raw_motion(dx, dy),
+            InputEvent::RawPointerDelta { dx, dy } => {
+                if ev.physical {
+                    self.mapped_local_raw_motion(dx, dy);
+                }
+                self.raw_motion(dx, dy)
+            }
             InputEvent::PointerDelta { dx, dy } => {
                 if !self.mouse_local() {
                     self.trail_motion(dx, dy, now);
@@ -2007,6 +2012,57 @@ impl Router {
 
     // ================= 本机事件（源端） =================
 
+    fn mapped_local_raw_motion(&mut self, dx: f64, dy: f64) {
+        if !self.has_pointer_focus()
+            || self.mouse_local()
+            || self.game_mode().active
+            || self.system_clip_active()
+            || self.handoff_blocked()
+        {
+            return;
+        }
+        let Some(topology) = self
+            .layout
+            .gap_topology()
+            .filter(|topology| topology.has_independent_screens(self.me()))
+        else {
+            return;
+        };
+        let Some(from) = self.local_cursor.as_ref() else { return };
+        let id = oink_display::layout::ScreenId::new(from.screen.device, from.screen.display.clone());
+        let Some(screen) = topology.screen(&id) else { return };
+        let r = screen.local;
+        let p = from.local;
+        use oink_display::layout::Side;
+        let Some(exit) = self.layout.first_portal_native(from, (dx, dy)) else {
+            return;
+        };
+        if exit.to.screen.device != self.me() {
+            return;
+        }
+        let across = match exit.side {
+            Side::Right if p.x >= r.right() - 1.0 => Point::new(r.right(), p.y),
+            Side::Left if p.x <= r.x => Point::new(r.x - 1.0, p.y),
+            Side::Bottom if p.y >= r.bottom() - 1.0 => Point::new(p.x, r.bottom()),
+            Side::Top if p.y <= r.y => Point::new(p.x, r.y - 1.0),
+            _ => return,
+        };
+        // A cooked event will handle seams the operating system can cross.
+        if !self.displays.iter().any(|display| display.bounds.contains(across)) {
+            let target = exit.to;
+            self.inject_local_landing(ScreenPos::new(
+                ScreenId::new(target.screen.device, target.screen.display),
+                target.local,
+            ));
+        }
+    }
+
+    fn inject_local_landing(&mut self, to: ScreenPos) {
+        self.out.push(Output::Inject(InjectEvent::MoveTo { pos: to.local }));
+        self.local_cursor = Some(to.clone());
+        self.pointer = Some(to);
+    }
+
     fn local_motion(&mut self, dx: f64, dy: f64, cursor: Option<Point>, now: Micros) -> Disposition {
         if self.mouse_local() {
             if let Some(cursor) = cursor
@@ -2078,6 +2134,29 @@ impl Router {
         // 1. 系统把光标移到了本机的另一块屏幕：按布局看这一步从原来的屏幕出发通往哪里。
         //    通往其他设备（布局里本机屏幕之间的排列与系统排列不同）→ 移交；否则尊重系统的跨屏。
         if let Some(prev) = prev.clone().filter(|p| p.screen != cur.screen && p.screen.device == me) {
+            let mapped_source = self
+                .layout
+                .gap_topology()
+                .filter(|topology| topology.has_independent_screens(me))
+                .and_then(|topology| {
+                    topology.screen(&oink_display::layout::ScreenId::new(me, prev.screen.display.clone()))
+                });
+            if let Some(screen) = mapped_source
+                && screen.local.contains(Point::new(c.x - dx, c.y - dy))
+                && !self.handoff_blocked()
+            {
+                match self.layout.exit_through_edge(&prev, (dx, dy)) {
+                    Some(to) if to.screen.device == me => {
+                        self.inject_local_landing(to);
+                        return Disposition::Swallow;
+                    }
+                    None => {
+                        self.inject_local_landing(ScreenPos::new(prev.screen, screen.local.clamp(c)));
+                        return Disposition::Swallow;
+                    }
+                    _ => {}
+                }
+            }
             if let Some(dst) = self.layout.exit_through_edge(&prev, (dx, dy))
                 && dst.screen.device != me
                 && self.input_ready(dst.screen.device)
@@ -2173,8 +2252,7 @@ impl Router {
             if self.handoff_blocked() {
                 return Disposition::Pass;
             }
-            self.out.push(Output::Inject(InjectEvent::MoveTo { pos: dst.local }));
-            self.pointer = Some(dst);
+            self.inject_local_landing(dst);
             return Disposition::Swallow;
         }
         if !self.input_ready(dst.screen.device) || self.leave_blocked() {

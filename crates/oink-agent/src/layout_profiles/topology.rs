@@ -239,7 +239,7 @@ impl Node {
                 Box::new(move |layout| {
                     layout.settings = target.topology;
                     for p in target.placements {
-                        layout.place_device(p.device.0, p.origin, p.scale, true);
+                        p.apply(layout, true);
                     }
                 }),
                 dto::LayoutSource::Default,
